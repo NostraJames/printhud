@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Print HUD
+Comment=Watch your Bambu Lab printer: the model turning in 3D, filled as it prints
+Comment[da]=Hold øje med din Bambu Lab-printer: modellen drejer i 3D og fyldes, mens den printer
+Exec=printhud %f
+Icon=printhud
+Terminal=false
+Categories=Utility;
+StartupWMClass=printhud

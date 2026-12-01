@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="printhud.svg">../share/printhud.svg</file>
+        <file alias="shaders/toolpath.vert">shaders/toolpath.vert</file>
+        <file alias="shaders/toolpath.frag">shaders/toolpath.frag</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>
