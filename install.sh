@@ -72,7 +72,7 @@ main() {
         # shellcheck disable=SC2086  # one package name per word
         say "These packages are missing:" $missing
         confirm "Install them with sudo pacman?" yes || die "Print HUD can't build without them."
-        # shellcheck disable=SC2046,SC2086  # one package name per word
+        # shellcheck disable=SC2024,SC2046,SC2086  # names split on purpose; stdin is the terminal
         sudo pacman -S --needed $( (( ASSUME_YES )) && echo --noconfirm ) $missing <"$(input)"
     else
         say "Everything is already installed."
