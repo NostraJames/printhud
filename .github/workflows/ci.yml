@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Reads the code and nothing else: no secrets, no writing to the repo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build tools and Qt
+        run: |
+          pacman -Syu --noconfirm --needed base-devel cmake git qt6-base qt6-declarative \
+            qt6-quick3d qt6-shadertools qt6-svg qt6-wayland curl libarchive shellcheck
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the installer
+        run: shellcheck install.sh
+      - name: Build and test
+        run: bin/test

@@ -137,7 +137,7 @@ void ModelFetcher::run(const QString &program, const QStringList &arguments, con
 // process list.
 static QByteArray curlConfig(const QString &accessCode) {
     QString code = accessCode;
-    code.remove('"').remove('\\');
+    code.remove('"').remove('\\').remove('\n').remove('\r');
     return QString("user = \"bblp:%1\"\n").arg(code).toUtf8();
 }
 

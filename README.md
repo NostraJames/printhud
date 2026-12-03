@@ -34,6 +34,7 @@ everything resizes with the window, from a narrow tile to full screen.
 - [How it works](#how-it-works)
 - [Troubleshooting](#troubleshooting)
 - [Update or uninstall](#update-or-uninstall)
+- [Privacy and security](#privacy-and-security)
 - [Development](#development)
 
 ## Requirements
@@ -49,42 +50,45 @@ everything resizes with the window, from a narrow tile to full screen.
 
 ## Install on Omarchy
 
-Print HUD isn't packaged yet, so you build it from source. It takes a minute
-or two.
+On Omarchy, or any Arch-based Linux running Wayland:
 
-**1. Install what it builds with.** Most of this is already on an Omarchy
-machine; pacman skips what's there.
+```sh
+curl -fsSL https://raw.githubusercontent.com/NostraJames/printhud/main/install.sh | bash
+```
+
+It's a short script, and you should read any script before piping it to bash:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NostraJames/printhud/main/install.sh | less
+```
+
+What it does:
+
+1. Installs the build tools and Qt packages you're missing with
+   `sudo pacman -S --needed`, after showing you the list. That's the only
+   thing it uses `sudo` for, and it refuses to run as root.
+2. Downloads the latest tagged release from this repository, builds it (a
+   minute or two), and installs it into `~/.local`: the `printhud` program,
+   its launcher entry, and its icon. Nothing outside your home folder changes.
+
+Then open **Print HUD** from the app launcher.
+
+Print HUD needs a working GPU driver for Qt Quick 3D. Run it from a terminal
+(`printhud`) and look for errors mentioning RHI, Vulkan, or OpenGL.
+
+To slice and send prints too, see [Plate](https://github.com/NostraJames/plate),
+which shares Print HUD's printer settings.
+
+### Build it yourself
 
 ```sh
 sudo pacman -S --needed base-devel cmake git qt6-base qt6-declarative qt6-quick3d \
     qt6-shadertools qt6-svg qt6-wayland curl libarchive
-```
-
-**2. Get the code and build it.**
-
-```sh
 git clone https://github.com/NostraJames/printhud.git
 cd printhud
 bin/build
-```
-
-**3. Install it for your user.**
-
-```sh
 cmake --install build --prefix ~/.local
 ```
-
-This copies the `printhud` program to `~/.local/bin`, and its launcher entry
-and icon to `~/.local/share`. No root is needed, and nothing outside your home
-folder changes.
-
-**4. Open it.** Press <kbd>Super</kbd> + <kbd>Space</kbd> and type **Print HUD**.
-You can also run `printhud` from a terminal, provided `~/.local/bin` is on
-your `PATH` (it is on Omarchy).
-
-Want to see it before connecting a printer? Run `printhud --demo`, or press
-**Try the demo** in the window that opens. A made-up print runs from heating
-to finished in about two minutes, then starts again.
 
 ## Connect your printer
 
@@ -188,13 +192,6 @@ color from its height against the current layer.
 **What it doesn't do.** It can't start, pause, or cancel prints. It doesn't
 show the camera feed or the AMS. It doesn't slice.
 
-### A note on security
-
-The printer's TLS certificate is signed by Bambu Lab's own authority for a
-name that isn't the printer's address, so it can't be checked the usual way.
-Print HUD encrypts the connection but doesn't verify that certificate. It
-only ever connects to the address you typed, on your own network.
-
 ## Troubleshooting
 
 **"The printer refused the access code"**
@@ -227,23 +224,32 @@ Print HUD needs a working GPU driver for Qt Quick 3D. Run it from a terminal
 
 ## Update or uninstall
 
-To update, pull the new code and install again:
+To update, run the install line again. It builds the latest release.
+
+To uninstall (your settings stay unless you add `--purge`):
 
 ```sh
-cd printhud
-git pull
-bin/build
-cmake --install build --prefix ~/.local
+curl -fsSL https://raw.githubusercontent.com/NostraJames/printhud/main/install.sh | bash -s -- --uninstall
 ```
 
-To uninstall, remove what the install put in place, then the settings and
-cache:
+## Privacy and security
 
-```sh
-cd printhud
-xargs rm < build/install_manifest.txt
-rm -rf ~/.config/printhud ~/.cache/printhud
-```
+- **Local only.** Print HUD talks to your printer on your own network and to
+  nothing else: no cloud, no accounts, no analytics.
+- **Your access code** is the printer's password. Print HUD keeps it in
+  `~/.config/printhud/printer.json`, readable only by you, and hands it to
+  `curl` through a pipe, never on the command line where other programs could
+  see it.
+- **The printer's certificate** is signed by Bambu Lab's own authority for a
+  name that isn't the printer's address, so it can't be checked the usual way.
+  Print HUD encrypts the connection but doesn't verify that certificate.
+  It only ever connects to the address you typed, on your own network.
+- **The installer** is in this repository as [`install.sh`](install.sh). It only
+  uses `sudo` for pacman and installs a tagged release, not unreleased code.
+
+Found a security problem? Please open a
+[private security advisory](https://github.com/NostraJames/printhud/security/advisories/new)
+rather than a public issue.
 
 ## Development
 
