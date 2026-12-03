@@ -92,7 +92,10 @@ main() {
         say "Version: $ref"
         rm -rf -- "$src"
         mkdir -p "$cache"
-        git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$ref" "$repo.git" "$src"
+        # A shallow clone of a release tag warns that the tag "is not a commit";
+        # it's harmless, so only that line is hidden.
+        git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$ref" "$repo.git" "$src" \
+            2> >(grep -v 'is not a commit!' >&2)
     fi
 
     step "Building (a minute or two)"
