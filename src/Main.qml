@@ -47,7 +47,7 @@ ApplicationWindow {
     readonly property bool narrow: width < 760
 
     // Bare keys stay out of the way while the settings' fields take typing.
-    readonly property bool keysFree: !settings.opened
+    readonly property bool keysFree: !settings.opened && !abortConfirm.opened
 
     Shortcut { sequence: "?"; enabled: win.keysFree; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; enabled: win.keysFree; onActivated: Qt.quit() }
@@ -56,6 +56,18 @@ ApplicationWindow {
     Shortcut { sequences: ["+", "="]; enabled: win.keysFree; onActivated: win.zoomBy(1.15) }
     Shortcut { sequence: "-"; enabled: win.keysFree; onActivated: win.zoomBy(1 / 1.15) }
     Shortcut { sequence: "0"; enabled: win.keysFree; onActivated: { win.zoom = 1; win.tilt = 24 } }
+    Shortcut { sequence: "P"; enabled: win.keysFree; onActivated: backend.state === "PAUSE" ? backend.resumePrint() : backend.pausePrint() }
+    Shortcut { sequence: "X"; enabled: win.keysFree && win.canAbort; onActivated: abortConfirm.open() }
+    Shortcut { sequence: "C"; enabled: win.keysFree; onActivated: backend.cameraVisible = !backend.cameraVisible }
+    Shortcut { sequence: "L"; enabled: win.keysFree; onActivated: backend.toggleChamberLight() }
+    Shortcut { sequence: "W"; enabled: win.keysFree; onActivated: backend.watching = !backend.watching }
+    Shortcut { sequence: "D"; enabled: win.keysFree; onActivated: backend.dismissAlert() }
+    Shortcut { sequence: "T"; enabled: win.keysFree; onActivated: backend.testAlert() }
+
+    // Whether there is a print on the printer to pause or stop.
+    readonly property bool canAbort: backend.connection === "online"
+                                     && (backend.state === "RUNNING" || backend.state === "PAUSE" || backend.state === "PREPARE")
+    readonly property bool alerting: backend.watchLevel !== "ok"
 
     Component.onCompleted: if (backend.connection === "setup") settings.open()
 
@@ -523,6 +535,145 @@ ApplicationWindow {
         }
     }
 
+    // The watchdog's word: amber for something that may pass, red for
+    // something to act on, with what can be done about it.
+    Rectangle {
+        id: watchBanner
+        objectName: "watchBanner"
+        visible: win.alerting
+        z: 20
+        anchors.top: parent.top
+        anchors.topMargin: win.px(10)
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width - win.px(24), win.px(820))
+        height: bannerRow.implicitHeight + win.px(16)
+        radius: theme.radius
+        color: Qt.tint(theme.background, Qt.alpha(backend.watchLevel === "alert" ? win.warning : (theme.colors.yellow || "#e5c07b"), 0.22))
+        border.color: backend.watchLevel === "alert" ? win.warning : (theme.colors.yellow || "#e5c07b")
+        border.width: 1
+
+        RowLayout {
+            id: bannerRow
+            anchors.fill: parent
+            anchors.margins: win.px(8)
+            spacing: win.px(10)
+            Label {
+                objectName: "watchText"
+                Layout.fillWidth: true
+                text: (backend.watchLevel === "alert" ? "⚠  " : "")
+                      + backend.watchText(backend.watchReason, backend.watchDetail)
+                wrapMode: Text.Wrap
+                font.bold: true
+                font.pixelSize: win.px(15)
+            }
+            Button {
+                objectName: "pauseButton"
+                visible: backend.state === "RUNNING" || backend.state === "PAUSE"
+                enabled: backend.connection === "online"
+                text: backend.state === "PAUSE" ? qsTr("Resume") : qsTr("Pause")
+                Material.roundedScale: theme.radius
+                onClicked: backend.state === "PAUSE" ? backend.resumePrint() : backend.pausePrint()
+            }
+            Button {
+                objectName: "abortButton"
+                visible: win.canAbort
+                text: qsTr("Abort print")
+                Material.foreground: win.warning
+                Material.roundedScale: theme.radius
+                onClicked: abortConfirm.open()
+            }
+            Button {
+                objectName: "dismissButton"
+                visible: backend.watchLevel === "alert"
+                text: qsTr("Dismiss")
+                flat: true
+                Material.roundedScale: theme.radius
+                onClicked: backend.dismissAlert()
+            }
+        }
+    }
+
+    // The A1's camera, on request, with what the watchdog makes of it.
+    Rectangle {
+        id: cameraPanel
+        objectName: "cameraPanel"
+        visible: backend.cameraVisible
+        z: 15
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: win.px(28)
+        anchors.bottomMargin: win.px(120)
+        width: win.px(320)
+        height: win.px(224)
+        color: "black"
+        border.color: win.faint
+        Image {
+            anchors.fill: parent
+            anchors.bottomMargin: win.px(22)
+            fillMode: Image.PreserveAspectFit
+            cache: false
+            source: backend.cameraSerial > 0 ? "image://camera/f" + backend.cameraSerial : ""
+        }
+        Label {
+            anchors.centerIn: parent
+            visible: !backend.cameraLive || backend.cameraDark
+            width: parent.width - win.px(24)
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: win.dim
+            text: !backend.cameraLive ? qsTr("Waiting for the camera") : qsTr("Chamber light is off: press L")
+        }
+        Label {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: win.px(4)
+            color: win.dim
+            font.pixelSize: win.px(11)
+            text: (backend.watching ? qsTr("Watchdog on") : qsTr("Watchdog off"))
+                  + "  ·  " + qsTr("Picture change %1%").arg(win.number(backend.sceneChange * 100))
+        }
+    }
+
+    Popup {
+        id: abortConfirm
+        objectName: "abortConfirm"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 24
+        background: Rectangle {
+            color: theme.background
+            border.color: win.warning
+            radius: theme.radius
+        }
+        ColumnLayout {
+            spacing: 14
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+            Label { text: qsTr("Abort this print?"); font.bold: true; font.pixelSize: win.px(18) }
+            Label { text: qsTr("This stops the job for good. It can't be resumed.") }
+            RowLayout {
+                spacing: 12
+                Button {
+                    objectName: "keepButton"
+                    text: qsTr("Keep printing")
+                    highlighted: true
+                    focus: true
+                    Material.roundedScale: theme.radius
+                    onClicked: abortConfirm.close()
+                }
+                Button {
+                    objectName: "confirmAbortButton"
+                    text: qsTr("Abort print")
+                    Material.foreground: win.warning
+                    Material.roundedScale: theme.radius
+                    onClicked: { backend.abortPrint(); abortConfirm.close() }
+                }
+            }
+        }
+    }
+
     Popup {
         id: settings
         objectName: "settings"
@@ -651,6 +802,13 @@ ApplicationWindow {
                     { keys: qsTr("Drag"), action: qsTr("Turn the model") },
                     { keys: "+  −", action: qsTr("Zoom in or out") },
                     { keys: "0", action: qsTr("Reset the view") },
+                    { keys: "P", action: qsTr("Pause or resume the print") },
+                    { keys: "X", action: qsTr("Abort the print") },
+                    { keys: "C", action: qsTr("Show or hide the camera") },
+                    { keys: "L", action: qsTr("Turn the chamber light on or off") },
+                    { keys: "W", action: qsTr("Turn the watchdog on or off") },
+                    { keys: "D", action: qsTr("Dismiss an alert") },
+                    { keys: "T", action: qsTr("Try an alert") },
                     { keys: "S", action: qsTr("Printer settings") },
                     { keys: "?", action: qsTr("Show or hide the shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }

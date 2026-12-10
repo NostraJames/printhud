@@ -5,10 +5,12 @@
 #include <QObject>
 #include <QTimer>
 
+#include "camerastream.h"
 #include "linegeometry.h"
 #include "modelfetcher.h"
 #include "mqttclient.h"
 #include "toolpath.h"
+#include "watchdog.h"
 
 // One printer, watched: its reports over MQTT become the properties the HUD
 // shows, and the file it prints becomes the model that turns in the window.
@@ -53,6 +55,22 @@ class Backend : public QObject {
     Q_PROPERTY(double layerHeight READ layerHeight NOTIFY modelChanged)
     Q_PROPERTY(double fillHeight READ fillHeight NOTIFY fillChanged)
 
+    // The watchdog: "ok", "watch" or "alert", why, and a number for the why
+    // (minutes stalled, an error code, percent of the picture changed).
+    Q_PROPERTY(QString watchLevel READ watchLevel NOTIFY watchChanged)
+    Q_PROPERTY(QString watchReason READ watchReason NOTIFY watchChanged)
+    Q_PROPERTY(int watchDetail READ watchDetail NOTIFY watchChanged)
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchChanged)
+    Q_PROPERTY(double sceneChange READ sceneChange NOTIFY sceneChanged)
+    // The camera: whether pictures are arriving, whether the user wants to see
+    // them, and a counter that changes with each so the picture reloads.
+    Q_PROPERTY(bool cameraLive READ cameraLive NOTIFY cameraChanged)
+    Q_PROPERTY(bool cameraVisible READ cameraVisible WRITE setCameraVisible NOTIFY cameraChanged)
+    Q_PROPERTY(int cameraSerial READ cameraSerial NOTIFY cameraChanged)
+    // Whether the camera can see anything: false when the chamber light is off.
+    Q_PROPERTY(bool cameraDark READ cameraDark NOTIFY cameraChanged)
+    Q_PROPERTY(bool chamberLight READ chamberLight NOTIFY statusChanged)
+
 public:
     explicit Backend(const QString &configPath = {}, QObject *parent = nullptr);
 
@@ -86,6 +104,35 @@ public:
     double layerHeight() const;
     double fillHeight() const;
 
+    QString watchLevel() const { return m_watchdog.level(); }
+    QString watchReason() const { return m_watchdog.reason(); }
+    int watchDetail() const { return m_watchdog.detail(); }
+    bool watching() const { return m_watching; }
+    void setWatching(bool on);
+    double sceneChange() const { return m_watchdog.sceneChange(); }
+    bool cameraLive() const { return m_camera.live(); }
+    bool cameraVisible() const { return m_cameraVisible; }
+    void setCameraVisible(bool on);
+    int cameraSerial() const { return m_cameraSerial; }
+    bool cameraDark() const { return m_cameraDark; }
+    bool chamberLight() const;
+    // The provider QML asks for pictures; the caller (the QML engine) owns it.
+    QQuickImageProvider *makeCameraProvider() const { return m_frames.makeProvider(); }
+
+    // What the user can ask of the running print. Each does nothing, and
+    // returns false, unless the printer is connected and the print is in the
+    // state that command makes sense for. Never in the demo.
+    Q_INVOKABLE bool pausePrint();
+    Q_INVOKABLE bool resumePrint();
+    // Stops the job for good; the caller asks first.
+    Q_INVOKABLE bool abortPrint();
+    Q_INVOKABLE bool toggleChamberLight();
+    Q_INVOKABLE void dismissAlert();
+    // Raises an alert by hand, to see one.
+    Q_INVOKABLE void testAlert();
+    // The watchdog's reason in words.
+    Q_INVOKABLE QString watchText(const QString &reason, int detail) const;
+
     // Connects to the printer saved in the config, if there is one.
     void start();
     // Saves the printer and connects to it.
@@ -105,8 +152,14 @@ signals:
     void statusChanged();
     void modelChanged();
     void fillChanged();
+    void watchChanged();
+    void sceneChanged();
+    void cameraChanged();
 
 private:
+    bool sendCommand(const QByteArray &json);
+    void updateCamera();
+    void notifyAlert(const QString &reason, int detail);
     double number(const char *key) const;
     void setConnection(const QString &connection, const QString &error = {});
     void setModel(const QString &model);
@@ -138,6 +191,14 @@ private:
     Toolpath m_path;
     LineGeometry m_toolpath;
     LineGeometry m_grid;
+
+    CameraStream m_camera;
+    CameraFrames m_frames;
+    Watchdog m_watchdog;
+    QTimer m_watchTick;
+    QElapsedTimer m_clock;
+    int m_cameraSerial = 0;
+    bool m_watching = true, m_cameraVisible = false, m_cameraDark = false;
 
     QTimer m_demo;
     QElapsedTimer m_demoClock;

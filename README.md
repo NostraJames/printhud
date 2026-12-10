@@ -134,6 +134,13 @@ off Wi-Fi.
 | Drag | Turn the model by hand, and tilt it up or down |
 | Scroll, <kbd>+</kbd> <kbd>−</kbd> | Zoom in or out |
 | <kbd>0</kbd> | Reset the zoom and tilt |
+| <kbd>P</kbd> | Pause or resume the print on the printer |
+| <kbd>X</kbd> | Abort the print (asks first) |
+| <kbd>C</kbd> | Show or hide the printer's camera |
+| <kbd>L</kbd> | Turn the chamber light on or off |
+| <kbd>W</kbd> | Turn the watchdog on or off |
+| <kbd>D</kbd> | Dismiss an alert |
+| <kbd>T</kbd> | Raise a test alert, to see one |
 | <kbd>S</kbd> | Printer settings |
 | <kbd>?</kbd> | Show or hide the shortcuts |
 | <kbd>Q</kbd> | Quit |
@@ -232,10 +239,38 @@ To uninstall (your settings stay unless you add `--purge`):
 curl -fsSL https://raw.githubusercontent.com/NostraJames/printhud/main/install.sh | bash -s -- --uninstall
 ```
 
+### The watchdog (experimental)
+
+While a print runs, Print HUD watches for signs it has gone wrong. An amber
+bar means "keep an eye on this"; a red bar, and a desktop notification with the
+last camera picture, means "go and look". The bar has **Pause** or **Resume**,
+**Abort print** (it asks before stopping the job for good) and **Dismiss**.
+
+What it checks, all on your computer:
+
+- the printer says the print failed, or reports an error code or a warning;
+- no progress (layer or percent) for 15 minutes (amber) or 30 (red);
+- the nozzle stuck well below its target temperature for a minute;
+- **the camera picture changing far more than a growing print explains**,
+  which is what spaghetti or a part knocked off the plate looks like. This is a
+  simple comparison, not a trained model, so it can miss things and can be
+  wrong; it needs the chamber light **on** (with it off the picture is black
+  and the camera panel says so, press <kbd>L</kbd>). Treat it as a second pair
+  of eyes, not a guarantee.
+
+**Auto-pause:** a red alert for an error code, a cold nozzle or a big picture
+change pauses the print by itself (resume with <kbd>P</kbd>). Stalls, warnings
+and "failed" only alert. Set `PRINTHUD_NO_AUTOPAUSE=1` to turn it off.
+
+The camera panel (<kbd>C</kbd>) shows the printer's own camera and the current
+picture-change number, which helps you judge how far to trust it. Press
+<kbd>T</kbd> to see what an alert looks like. Pause, resume, abort and the
+light only ever act on the connected printer's current job, never in `--demo`.
+
 ## Privacy and security
 
-- **Local only.** Print HUD talks to your printer on your own network and to
-  nothing else: no cloud, no accounts, no analytics.
+- **Local only.** Print HUD talks to your printer on your own network (its
+  reports over MQTT, its camera on port 6000) and to nothing else: no cloud, no accounts, no analytics.
 - **Your access code** is the printer's password. Print HUD keeps it in
   `~/.config/printhud/printer.json`, readable only by you, and hands it to
   `curl` through a pipe, never on the command line where other programs could

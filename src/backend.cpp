@@ -1,8 +1,10 @@
 #include "backend.h"
 
 #include <QDir>
+#include <QProcess>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QSaveFile>
@@ -85,6 +87,32 @@ Backend::Backend(const QString &configPath, QObject *parent)
                  : failure == ModelFetcher::DownloadFailed ? "downloadFailed"
                  : failure == ModelFetcher::MissingTool    ? "missingTool"
                                                            : "noGcode");
+    });
+
+    m_clock.start();
+    connect(&m_watchdog, &Watchdog::changed, this, &Backend::watchChanged);
+    connect(&m_watchdog, &Watchdog::sceneChanged, this, &Backend::sceneChanged);
+    connect(&m_watchdog, &Watchdog::alerted, this, &Backend::notifyAlert);
+    m_watchTick.setInterval(5000);
+    connect(&m_watchTick, &QTimer::timeout, this, [this] {
+        if (m_watching)
+            m_watchdog.tick(m_clock.elapsed());
+    });
+    m_watchTick.start();
+    connect(&m_camera, &CameraStream::liveChanged, this, &Backend::cameraChanged);
+    connect(&m_camera, &CameraStream::frame, this, [this](const QImage &image) {
+        m_frames.set(image);
+        ++m_cameraSerial;
+        // A frame the chamber light isn't lighting is mostly black.
+        const QImage small = image.scaled(16, 12, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        long sum = 0;
+        for (int y = 0; y < small.height(); ++y)
+            for (int x = 0; x < small.width(); ++x)
+                sum += qGray(small.pixel(x, y));
+        m_cameraDark = sum / (small.width() * small.height()) < 6;
+        emit cameraChanged();
+        if (m_watching && m_connection == "online")
+            m_watchdog.onFrame(image, m_clock.elapsed());
     });
 
     m_demo.setInterval(100);
@@ -241,6 +269,135 @@ void Backend::applyReport(const QJsonObject &report) {
     emit statusChanged();
     emit fillChanged();
     fetchModelIfNeeded();
+    // The demo's made-up print is nothing to watch.
+    if (m_connection != "demo" && m_watching)
+        m_watchdog.onStatus(m_print, m_clock.elapsed());
+    updateCamera();
+}
+
+bool Backend::chamberLight() const {
+    for (const QJsonValue &light : m_print.value("lights_report").toArray())
+        if (light.toObject().value("node").toString() == "chamber_light")
+            return light.toObject().value("mode").toString() == "on";
+    return false;
+}
+
+void Backend::setWatching(bool on) {
+    if (on == m_watching)
+        return;
+    m_watching = on;
+    if (!on)
+        m_watchdog.reset();
+    else if (m_connection != "demo")
+        m_watchdog.onStatus(m_print, m_clock.elapsed());
+    emit watchChanged();
+}
+
+void Backend::setCameraVisible(bool on) {
+    if (on == m_cameraVisible)
+        return;
+    m_cameraVisible = on;
+    updateCamera();
+    emit cameraChanged();
+}
+
+// The camera streams while there is a print to watch, or while it is on screen.
+void Backend::updateCamera() {
+    const QString now = state();
+    const bool printing = now == "RUNNING" || now == "PAUSE" || now == "PREPARE";
+    const bool want = m_connection == "online" && !m_host.isEmpty() && !m_accessCode.isEmpty()
+                      && ((printing && m_watching) || m_cameraVisible);
+    if (want)
+        m_camera.start(m_host, m_accessCode);
+    else if (m_camera.running())
+        m_camera.stop();
+}
+
+bool Backend::sendCommand(const QByteArray &json) {
+    if (m_connection != "online")
+        return false;
+    m_mqtt.publish("device/" + m_serial + "/request", json);
+    return true;
+}
+
+bool Backend::pausePrint() {
+    return state() == "RUNNING"
+           && sendCommand(R"({"print":{"sequence_id":"0","command":"pause"}})");
+}
+
+bool Backend::resumePrint() {
+    return state() == "PAUSE"
+           && sendCommand(R"({"print":{"sequence_id":"0","command":"resume"}})");
+}
+
+bool Backend::abortPrint() {
+    const QString now = state();
+    return (now == "RUNNING" || now == "PAUSE" || now == "PREPARE")
+           && sendCommand(R"({"print":{"sequence_id":"0","command":"stop"}})");
+}
+
+bool Backend::toggleChamberLight() {
+    const QByteArray mode = chamberLight() ? "off" : "on";
+    return sendCommand(
+        R"({"system":{"sequence_id":"0","command":"ledctl","led_node":"chamber_light","led_mode":")" + mode
+        + R"(","led_on_time":500,"led_off_time":500,"loop_times":0,"interval_time":0}})");
+}
+
+void Backend::dismissAlert() {
+    m_watchdog.dismiss(m_clock.elapsed());
+}
+
+void Backend::testAlert() {
+    m_watchdog.raise("test");
+}
+
+QString Backend::watchText(const QString &reason, int detail) const {
+    if (reason == "failed")
+        return tr("The printer says the print failed");
+    if (reason == "error")
+        return tr("The printer reports error %1").arg(detail);
+    if (reason == "stalled")
+        return tr("No progress for %1 min").arg(detail);
+    if (reason == "cold")
+        return tr("The nozzle has lost its heat (%1°)").arg(detail);
+    if (reason == "hms")
+        return tr("The printer has a warning");
+    if (reason == "scene")
+        return tr("The picture changed by %1%: spaghetti or a part knocked off?").arg(detail);
+    if (reason == "test")
+        return tr("Test alert");
+    return {};
+}
+
+void Backend::notifyAlert(const QString &reason, int detail) {
+    // High-confidence alerts pause the print by themselves: an error code, a
+    // nozzle that lost its heat, or the picture changing far more than a print
+    // explains (spaghetti, a part knocked off). Resume with P. "failed" needs
+    // nothing (the printer already stopped), and stalls/warnings only alert.
+    // PRINTHUD_NO_AUTOPAUSE=1 turns this off.
+    bool paused = false;
+    if ((reason == "error" || reason == "cold" || reason == "scene")
+        && !qEnvironmentVariableIsSet("PRINTHUD_NO_AUTOPAUSE"))
+        paused = pausePrint();
+    // A desktop notification with the last picture, so the alert reaches
+    // someone who isn't looking at the window.
+    if (qEnvironmentVariableIsSet("PRINTHUD_NO_NOTIFY"))
+        return;
+    const QString notify = QStandardPaths::findExecutable("notify-send");
+    if (notify.isEmpty())
+        return;
+    QStringList args{"-u", "critical", "-a", "Print HUD"};
+    const QImage picture = m_frames.get();
+    if (!picture.isNull()) {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        QDir().mkpath(dir);
+        const QString path = dir + "/alert.jpg";
+        if (picture.scaledToWidth(640).save(path, "JPG", 80))
+            args << "-i" << path;
+    }
+    args << (jobName().isEmpty() ? tr("The print needs a look") : tr("%1 needs a look").arg(jobName()))
+         << (paused ? tr("%1 (paused)").arg(watchText(reason, detail)) : watchText(reason, detail));
+    QProcess::startDetached(notify, args);
 }
 
 void Backend::fetchModelIfNeeded() {
@@ -282,6 +439,8 @@ void Backend::loadModelFile(const QString &path) {
 }
 
 void Backend::startDemo() {
+    m_camera.stop();
+    m_watchdog.reset();
     m_retry.stop();
     m_mqtt.disconnectFromHost();
     setConnection("demo");

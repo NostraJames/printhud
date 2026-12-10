@@ -29,7 +29,7 @@ enable_testing()
 add_executable(printhud_tests tests/printhud_tests.cpp src/resources.qrc)
 target_link_libraries(printhud_tests PRIVATE printhud_core Qt6::Test)
 add_test(NAME printhud_tests COMMAND printhud_tests)
-set_tests_properties(printhud_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+set_tests_properties(printhud_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PRINTHUD_NO_NOTIFY=1")
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
