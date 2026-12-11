@@ -246,6 +246,13 @@ bar means "keep an eye on this"; a red bar, and a desktop notification with the
 last camera picture, means "go and look". The bar has **Pause** or **Resume**,
 **Abort print** (it asks before stopping the job for good) and **Dismiss**.
 
+A small chip at the bottom right always shows **Watchdog on** or **off** and
+whether the chamber light is on (a green dot means it is watching), and each
+watchdog key (<kbd>P</kbd>, <kbd>X</kbd>, <kbd>C</kbd>, <kbd>L</kbd>,
+<kbd>W</kbd>, <kbd>D</kbd>) shows a short message, such as "Pause sent" or
+"Not possible right now" when there is nothing to pause. <kbd>T</kbd> fires a
+test alert so you can see the bar and the notification.
+
 What it checks, all on your computer:
 
 - the printer says the print failed, or reports an error code or a warning;

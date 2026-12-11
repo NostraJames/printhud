@@ -81,5 +81,15 @@
   "Unloading filament": "Fjerner filament",
   "Vibration compensation": "Vibrationskompensering",
   "Waiting for the printer": "Venter på printeren",
-  "Zoom in or out": "Zoom ind eller ud"
+  "Zoom in or out": "Zoom ind eller ud",
+  "Resume sent": "Genoptagelse sendt",
+  "Pause sent": "Pause sendt",
+  "Not possible right now": "Ikke muligt lige nu",
+  "Nothing to abort": "Intet at afbryde",
+  "Camera panel shown": "Kamerapanel vist",
+  "Camera panel hidden": "Kamerapanel skjult",
+  "Chamber light toggled": "Kammerlys skiftet",
+  "Alert dismissed": "Advarsel afvist",
+  "Light on": "Lys til",
+  "Light off": "Lys fra"
 }

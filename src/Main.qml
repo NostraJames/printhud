@@ -56,12 +56,35 @@ ApplicationWindow {
     Shortcut { sequences: ["+", "="]; enabled: win.keysFree; onActivated: win.zoomBy(1.15) }
     Shortcut { sequence: "-"; enabled: win.keysFree; onActivated: win.zoomBy(1 / 1.15) }
     Shortcut { sequence: "0"; enabled: win.keysFree; onActivated: { win.zoom = 1; win.tilt = 24 } }
-    Shortcut { sequence: "P"; enabled: win.keysFree; onActivated: backend.state === "PAUSE" ? backend.resumePrint() : backend.pausePrint() }
-    Shortcut { sequence: "X"; enabled: win.keysFree && win.canAbort; onActivated: abortConfirm.open() }
-    Shortcut { sequence: "C"; enabled: win.keysFree; onActivated: backend.cameraVisible = !backend.cameraVisible }
-    Shortcut { sequence: "L"; enabled: win.keysFree; onActivated: backend.toggleChamberLight() }
-    Shortcut { sequence: "W"; enabled: win.keysFree; onActivated: backend.watching = !backend.watching }
-    Shortcut { sequence: "D"; enabled: win.keysFree; onActivated: backend.dismissAlert() }
+    // Every watchdog key answers on screen with a short message, so you can tell it was pressed.
+    property string toast: ""
+    function say(text) { toast = text; toastTimer.restart() }
+    Timer { id: toastTimer; interval: 2400; onTriggered: win.toast = "" }
+    Shortcut {
+        sequence: "P"; enabled: win.keysFree
+        onActivated: {
+            const resume = backend.state === "PAUSE"
+            const ok = resume ? backend.resumePrint() : backend.pausePrint()
+            win.say(ok ? (resume ? qsTr("Resume sent") : qsTr("Pause sent")) : qsTr("Not possible right now"))
+        }
+    }
+    Shortcut {
+        sequence: "X"; enabled: win.keysFree
+        onActivated: win.canAbort ? abortConfirm.open() : win.say(qsTr("Nothing to abort"))
+    }
+    Shortcut {
+        sequence: "C"; enabled: win.keysFree
+        onActivated: { backend.cameraVisible = !backend.cameraVisible; win.say(backend.cameraVisible ? qsTr("Camera panel shown") : qsTr("Camera panel hidden")) }
+    }
+    Shortcut {
+        sequence: "L"; enabled: win.keysFree
+        onActivated: win.say(backend.toggleChamberLight() ? qsTr("Chamber light toggled") : qsTr("Not possible right now"))
+    }
+    Shortcut {
+        sequence: "W"; enabled: win.keysFree
+        onActivated: { backend.watching = !backend.watching; win.say(backend.watching ? qsTr("Watchdog on") : qsTr("Watchdog off")) }
+    }
+    Shortcut { sequence: "D"; enabled: win.keysFree; onActivated: { backend.dismissAlert(); win.say(qsTr("Alert dismissed")) } }
     Shortcut { sequence: "T"; enabled: win.keysFree; onActivated: backend.testAlert() }
 
     // Whether there is a print on the printer to pause or stop.
@@ -590,6 +613,62 @@ ApplicationWindow {
                 Material.roundedScale: theme.radius
                 onClicked: backend.dismissAlert()
             }
+        }
+    }
+
+    // Always on screen: is the watchdog watching, and is the chamber light on (the picture check needs it).
+    Rectangle {
+        id: watchChip
+        objectName: "watchChip"
+        z: 14
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: win.px(28)
+        anchors.bottomMargin: win.px(120)
+        width: chipRow.implicitWidth + win.px(20)
+        height: chipRow.implicitHeight + win.px(12)
+        radius: theme.radius
+        color: Qt.tint(theme.background, Qt.alpha(theme.foreground, 0.06))
+        border.color: backend.watching ? (theme.colors.green || "#98c379") : win.faint
+        border.width: 1
+        Row {
+            id: chipRow
+            anchors.centerIn: parent
+            spacing: win.px(8)
+            Rectangle {
+                width: win.px(9); height: width; radius: width / 2
+                anchors.verticalCenter: parent.verticalCenter
+                color: backend.watching ? (theme.colors.green || "#98c379") : win.dim
+            }
+            Label {
+                objectName: "watchChipText"
+                font.pixelSize: win.px(12)
+                color: backend.watching ? theme.foreground : win.dim
+                text: (backend.watching ? qsTr("Watchdog on") : qsTr("Watchdog off"))
+                      + "  ·  " + (backend.chamberLight ? qsTr("Light on") : qsTr("Light off"))
+            }
+        }
+    }
+
+    Rectangle {
+        id: toastBox
+        objectName: "toast"
+        visible: win.toast !== ""
+        z: 30
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: win.px(150)
+        width: toastLabel.implicitWidth + win.px(32)
+        height: toastLabel.implicitHeight + win.px(18)
+        radius: theme.radius
+        color: theme.background
+        border.color: win.dim
+        Label {
+            id: toastLabel
+            anchors.centerIn: parent
+            font.bold: true
+            font.pixelSize: win.px(15)
+            text: win.toast
         }
     }
 

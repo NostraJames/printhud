@@ -110,5 +110,15 @@
   "Waiting for the printer": "Waiting for the printer",
   "Watchdog off": "Watchdog off",
   "Watchdog on": "Watchdog on",
-  "Zoom in or out": "Zoom in or out"
+  "Zoom in or out": "Zoom in or out",
+  "Resume sent": "Resume sent",
+  "Pause sent": "Pause sent",
+  "Not possible right now": "Not possible right now",
+  "Nothing to abort": "Nothing to abort",
+  "Camera panel shown": "Camera panel shown",
+  "Camera panel hidden": "Camera panel hidden",
+  "Chamber light toggled": "Chamber light toggled",
+  "Alert dismissed": "Alert dismissed",
+  "Light on": "Light on",
+  "Light off": "Light off"
 }

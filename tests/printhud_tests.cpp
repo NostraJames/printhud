@@ -755,6 +755,60 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
+    void watchdogKeysAnswerOnScreen() {
+        // The watchdog keys used to act silently unless the camera panel was open: the chip is always visible and
+        // every key shows a short message.
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("printer.json"));
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.addImageProvider("camera", backend.makeCameraProvider());
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *settings = window->findChild<QObject *>("settings");
+        QTRY_VERIFY(settings->property("opened").toBool());
+        QMetaObject::invokeMethod(settings, "close");
+        QTRY_VERIFY(!settings->property("visible").toBool());      // the popup holds the keyboard until it has gone
+
+        auto *chip = item(window->contentItem(), "watchChip");
+        auto *chipText = item(window->contentItem(), "watchChipText");
+        auto *toast = item(window->contentItem(), "toast");
+        QVERIFY(chip && chipText && toast);
+        QVERIFY(chip->isVisible());
+        QVERIFY(!toast->isVisible());
+        QCOMPARE(chipText->property("text").toString(), QString("Watchdog on  ·  Light off"));
+
+        QTest::keyClick(window, 'w');
+        QVERIFY(toast->isVisible());
+        QVERIFY(!backend.watching());
+        QCOMPARE(chipText->property("text").toString(), QString("Watchdog off  ·  Light off"));
+        QCOMPARE(engine.rootObjects().first()->property("toast").toString(), QString("Watchdog off"));
+        QTest::keyClick(window, 'w');
+        QVERIFY(backend.watching());
+        QCOMPARE(chipText->property("text").toString(), QString("Watchdog on  ·  Light off"));
+        QCOMPARE(engine.rootObjects().first()->property("toast").toString(), QString("Watchdog on"));
+
+        // Offline there is nothing to pause, light or abort, and each key still says so.
+        const QList<QPair<char, QString>> expected = {{'p', "Not possible right now"}, {'l', "Not possible right now"},
+                                                      {'x', "Nothing to abort"}, {'d', "Alert dismissed"},
+                                                      {'c', "Camera panel shown"}, {'c', "Camera panel hidden"}};
+        for (const auto &[key, text] : expected) {
+            QTest::keyClick(window, key);
+            QCOMPARE(engine.rootObjects().first()->property("toast").toString(), text);
+            QVERIFY(toast->isVisible());
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!toast->isVisible(), 4000);       // and the message goes away by itself
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language, theme and config, so the test never depends on the desktop's.
         QTemporaryDir dir;
