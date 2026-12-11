@@ -139,6 +139,7 @@ off Wi-Fi.
 | <kbd>C</kbd> | Show or hide the printer's camera |
 | <kbd>L</kbd> | Turn the chamber light on or off |
 | <kbd>W</kbd> | Turn the watchdog on or off |
+| <kbd>U</kbd> | Copy the link for looking at the camera from your phone |
 | <kbd>D</kbd> | Dismiss an alert |
 | <kbd>T</kbd> | Raise a test alert, to see one |
 | <kbd>S</kbd> | Printer settings |
@@ -246,12 +247,31 @@ bar means "keep an eye on this"; a red bar, and a desktop notification with the
 last camera picture, means "go and look". The bar has **Pause** or **Resume**,
 **Abort print** (it asks before stopping the job for good) and **Dismiss**.
 
-A small chip at the bottom right always shows **Watchdog on** or **off** and
-whether the chamber light is on (a green dot means it is watching), and each
+A small chip at the bottom right always shows **Watchdog on** (green dot) or
+**off** (red dot and outline) and, with its own dot, **Light on** (yellow) or
+**off** (grey). The picture check needs the light on. Each
 watchdog key (<kbd>P</kbd>, <kbd>X</kbd>, <kbd>C</kbd>, <kbd>L</kbd>,
 <kbd>W</kbd>, <kbd>D</kbd>) shows a short message, such as "Pause sent" or
 "Not possible right now" when there is nothing to pause. <kbd>T</kbd> fires a
 test alert so you can see the bar and the notification.
+
+### Looking from your phone (remote view)
+
+If this computer is on [Tailscale](https://tailscale.com), Print HUD also
+serves a small **view-only** web page with the camera picture, progress,
+temperatures and the watchdog's state, in your Omarchy theme's colours. Open it
+on any device signed in to the same tailnet. The link is in every alert
+notification, and <kbd>U</kbd> copies it.
+
+- It listens **only on the Tailscale address** (never the LAN or the internet),
+  on port 8765 (`PRINTHUD_REMOTE_PORT` changes it), and every request needs the
+  random token in the link, kept in `~/.config/printhud/remote.json` (readable
+  by you only; delete the file to get a new link).
+- It can only look: no pause, abort or light. The camera streams only while
+  someone has the page open or a print is being watched.
+- It works while Print HUD runs and the computer is awake. With `ufw`, allow it:
+  `sudo ufw allow in on tailscale0 to any port 8765 proto tcp`.
+- `PRINTHUD_NO_REMOTE=1` turns it off.
 
 What it checks, all on your computer:
 

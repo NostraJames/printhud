@@ -120,5 +120,9 @@
   "Chamber light toggled": "Chamber light toggled",
   "Alert dismissed": "Alert dismissed",
   "Light on": "Light on",
-  "Light off": "Light off"
+  "Light off": "Light off",
+  "Remote link copied": "Remote link copied",
+  "Remote view is off": "Remote view is off",
+  "Copy the link for looking at the camera from your phone": "Copy the link for looking at the camera from your phone",
+  "Look from anywhere: %1": "Look from anywhere: %1"
 }

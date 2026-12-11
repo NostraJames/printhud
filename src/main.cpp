@@ -12,6 +12,7 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "remoteview.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -47,6 +48,11 @@ int main(int argc, char *argv[]) {
             if (!argument.startsWith('-'))
                 backend.loadModelFile(argument);
     }
+
+    // Look at the camera from another device on the tailnet (not in the demo).
+    RemoteView remote(&backend, &theme);
+    if (!arguments.contains("--demo"))
+        remote.start();
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

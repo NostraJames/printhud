@@ -70,6 +70,8 @@ class Backend : public QObject {
     // Whether the camera can see anything: false when the chamber light is off.
     Q_PROPERTY(bool cameraDark READ cameraDark NOTIFY cameraChanged)
     Q_PROPERTY(bool chamberLight READ chamberLight NOTIFY statusChanged)
+    // The link for looking at the camera from another device on the tailnet, or empty while remote view is off.
+    Q_PROPERTY(QString remoteUrl READ remoteUrl NOTIFY remoteChanged)
 
 public:
     explicit Backend(const QString &configPath = {}, QObject *parent = nullptr);
@@ -116,6 +118,17 @@ public:
     int cameraSerial() const { return m_cameraSerial; }
     bool cameraDark() const { return m_cameraDark; }
     bool chamberLight() const;
+    // The latest camera picture (null before the first), and how old it is in ms (-1 if none).
+    QImage latestFrame() const { return m_frames.get(); }
+    qint64 frameAgeMs() const { return m_frameAt.isValid() ? m_frameAt.elapsed() : -1; }
+    // Takes in one picture from the camera (also how tests feed one).
+    void takeFrame(const QImage &image);
+    // Someone is looking through the remote view: keep the camera streaming for the next 20 seconds.
+    void remoteSeen();
+    QString remoteUrl() const { return m_remoteUrl; }
+    void setRemoteUrl(const QString &url);
+    // Puts the remote link on the clipboard; false while remote view is off.
+    Q_INVOKABLE bool copyRemoteLink();
     // The provider QML asks for pictures; the caller (the QML engine) owns it.
     QQuickImageProvider *makeCameraProvider() const { return m_frames.makeProvider(); }
 
@@ -155,6 +168,7 @@ signals:
     void watchChanged();
     void sceneChanged();
     void cameraChanged();
+    void remoteChanged();
 
 private:
     bool sendCommand(const QByteArray &json);
@@ -198,6 +212,9 @@ private:
     QTimer m_watchTick;
     QElapsedTimer m_clock;
     int m_cameraSerial = 0;
+    QElapsedTimer m_frameAt;
+    QTimer m_remoteHold;
+    QString m_remoteUrl;
     bool m_watching = true, m_cameraVisible = false, m_cameraDark = false;
 
     QTimer m_demo;

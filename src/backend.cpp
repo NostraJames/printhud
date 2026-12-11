@@ -1,6 +1,8 @@
 #include "backend.h"
 
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
 #include <QProcess>
 #include <QFile>
 #include <QFileInfo>
@@ -99,21 +101,11 @@ Backend::Backend(const QString &configPath, QObject *parent)
             m_watchdog.tick(m_clock.elapsed());
     });
     m_watchTick.start();
+    m_remoteHold.setSingleShot(true);
+    m_remoteHold.setInterval(20000);
+    connect(&m_remoteHold, &QTimer::timeout, this, &Backend::updateCamera);
     connect(&m_camera, &CameraStream::liveChanged, this, &Backend::cameraChanged);
-    connect(&m_camera, &CameraStream::frame, this, [this](const QImage &image) {
-        m_frames.set(image);
-        ++m_cameraSerial;
-        // A frame the chamber light isn't lighting is mostly black.
-        const QImage small = image.scaled(16, 12, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        long sum = 0;
-        for (int y = 0; y < small.height(); ++y)
-            for (int x = 0; x < small.width(); ++x)
-                sum += qGray(small.pixel(x, y));
-        m_cameraDark = sum / (small.width() * small.height()) < 6;
-        emit cameraChanged();
-        if (m_watching && m_connection == "online")
-            m_watchdog.onFrame(image, m_clock.elapsed());
-    });
+    connect(&m_camera, &CameraStream::frame, this, &Backend::takeFrame);
 
     m_demo.setInterval(100);
     connect(&m_demo, &QTimer::timeout, this, &Backend::demoTick);
@@ -293,6 +285,43 @@ void Backend::setWatching(bool on) {
     emit watchChanged();
 }
 
+void Backend::takeFrame(const QImage &image) {
+    m_frames.set(image);
+    m_frameAt.start();
+    ++m_cameraSerial;
+    // A frame the chamber light isn't lighting is mostly black.
+    const QImage small = image.scaled(16, 12, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    long sum = 0;
+    for (int y = 0; y < small.height(); ++y)
+        for (int x = 0; x < small.width(); ++x)
+            sum += qGray(small.pixel(x, y));
+    m_cameraDark = sum / (small.width() * small.height()) < 6;
+    emit cameraChanged();
+    if (m_watching && m_connection == "online")
+        m_watchdog.onFrame(image, m_clock.elapsed());
+}
+
+void Backend::remoteSeen() {
+    const bool was = m_remoteHold.isActive();
+    m_remoteHold.start();
+    if (!was)
+        updateCamera();
+}
+
+void Backend::setRemoteUrl(const QString &url) {
+    if (url == m_remoteUrl)
+        return;
+    m_remoteUrl = url;
+    emit remoteChanged();
+}
+
+bool Backend::copyRemoteLink() {
+    if (m_remoteUrl.isEmpty())
+        return false;
+    QGuiApplication::clipboard()->setText(m_remoteUrl);
+    return true;
+}
+
 void Backend::setCameraVisible(bool on) {
     if (on == m_cameraVisible)
         return;
@@ -306,7 +335,7 @@ void Backend::updateCamera() {
     const QString now = state();
     const bool printing = now == "RUNNING" || now == "PAUSE" || now == "PREPARE";
     const bool want = m_connection == "online" && !m_host.isEmpty() && !m_accessCode.isEmpty()
-                      && ((printing && m_watching) || m_cameraVisible);
+                      && ((printing && m_watching) || m_cameraVisible || m_remoteHold.isActive());
     if (want)
         m_camera.start(m_host, m_accessCode);
     else if (m_camera.running())
@@ -395,8 +424,10 @@ void Backend::notifyAlert(const QString &reason, int detail) {
         if (picture.scaledToWidth(640).save(path, "JPG", 80))
             args << "-i" << path;
     }
-    args << (jobName().isEmpty() ? tr("The print needs a look") : tr("%1 needs a look").arg(jobName()))
-         << (paused ? tr("%1 (paused)").arg(watchText(reason, detail)) : watchText(reason, detail));
+    QString body = paused ? tr("%1 (paused)").arg(watchText(reason, detail)) : watchText(reason, detail);
+    if (!m_remoteUrl.isEmpty())
+        body += "\n" + tr("Look from anywhere: %1").arg(m_remoteUrl);
+    args << (jobName().isEmpty() ? tr("The print needs a look") : tr("%1 needs a look").arg(jobName())) << body;
     QProcess::startDetached(notify, args);
 }
 

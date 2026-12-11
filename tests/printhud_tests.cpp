@@ -11,6 +11,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QTcpSocket>
 #include <QtTest>
 
 #include <QPainter>
@@ -22,6 +23,7 @@
 #include "mqttclient.h"
 #include "toolpath.h"
 #include "theme.h"
+#include "remoteview.h"
 #include "translator.h"
 
 namespace {
@@ -329,6 +331,94 @@ private slots:
         QCOMPARE(again.host(), QString("127.0.0.1"));
         QCOMPARE(again.serial(), QString("01P00A123456789"));
         QCOMPARE(again.accessCode(), QString("12345678"));
+    }
+
+    void remoteViewServesOnlyWithTheToken() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("printer.json"));
+        RemoteView remote(&backend, &theme, dir.filePath("remote.json"));
+        QVERIFY(remote.listenOn(QHostAddress::LocalHost, 0));
+        QCOMPARE(backend.remoteUrl(), remote.url());
+        QVERIFY(remote.url().startsWith("http://127.0.0.1:"));
+        QVERIFY(remote.token().size() >= 32);
+
+        // The token is kept (for the owner only) and survives a restart.
+        QCOMPARE(QFileInfo(dir.filePath("remote.json")).permissions() & (QFile::ReadGroup | QFile::ReadOther),
+                 QFileDevice::Permissions());
+        Backend other(dir.filePath("printer2.json"));
+        RemoteView again(&other, &theme, dir.filePath("remote.json"));
+        QCOMPARE(again.token(), remote.token());
+
+        const QByteArray t = remote.token().toLatin1();
+        auto get = [&](const QByteArray &target, const QByteArray &method = "GET") {
+            return remote.respond(method + " " + target + " HTTP/1.1\r\nHost: x");
+        };
+        // No token, a wrong token, or a wrong path all look the same.
+        QVERIFY(get("/").startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/?t=nope").startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/status.json").startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/frame.jpg?t=" + t.left(t.size() - 1)).startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/?t=" + t + "x").startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/elsewhere?t=" + t).startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/?t=" + t, "POST").startsWith("HTTP/1.1 405"));
+        QVERIFY(remote.respond("garbage").startsWith("HTTP/1.1 400"));
+
+        const QByteArray page = get("/?t=" + t);
+        QVERIFY(page.startsWith("HTTP/1.1 200"));
+        QVERIFY(page.contains("Content-Type: text/html"));
+        QVERIFY(page.contains("Referrer-Policy: no-referrer"));
+        QVERIFY(page.contains("View only"));
+        QVERIFY(!page.contains(t));                       // the token never appears in the page itself
+        QVERIFY(page.contains("--accent:" + theme.accent().name().toLatin1()));   // in the theme's colours
+
+        const QByteArray status = get("/status.json?t=" + t);
+        QVERIFY(status.startsWith("HTTP/1.1 200"));
+        const QJsonObject json = QJsonDocument::fromJson(status.mid(status.indexOf("\r\n\r\n") + 4)).object();
+        QCOMPARE(json.value("watching").toBool(), true);
+        QCOMPARE(json.value("light").toBool(), false);
+        QCOMPARE(json.value("level").toString(), QString("ok"));
+        QCOMPARE(json.value("frameAge").toInt(), -1);
+        backend.setWatching(false);
+        const QByteArray off = get("/status.json?t=" + t);
+        QVERIFY(off.contains("\"watching\":false"));
+        // No picture yet is a plain 404; then the latest picture comes as a JPEG no wider than 960 px.
+        QVERIFY(get("/frame.jpg?t=" + t).startsWith("HTTP/1.1 404"));
+        QImage shot(1280, 720, QImage::Format_RGB32);
+        shot.fill(QColor("#336699"));
+        backend.takeFrame(shot);
+        const QByteArray jpg = get("/frame.jpg?t=" + t);
+        QVERIFY(jpg.startsWith("HTTP/1.1 200"));
+        QVERIFY(jpg.contains("Content-Type: image/jpeg"));
+        const QImage back = QImage::fromData(jpg.mid(jpg.indexOf("\r\n\r\n") + 4), "JPG");
+        QCOMPARE(back.width(), 960);
+        QVERIFY(qAbs(back.pixelColor(10, 10).blue() - 0x99) < 12);
+        QVERIFY(backend.frameAgeMs() >= 0);
+        QVERIFY(get("/status.json?t=" + t).contains("\"frameAge\":0"));
+        QVERIFY(RemoteView::tokensEqual("abc", "abc"));
+        QVERIFY(!RemoteView::tokensEqual("abc", "abd"));
+        QVERIFY(!RemoteView::tokensEqual("abc", "ab"));
+        QVERIFY(!RemoteView::tokensEqual("", "x"));
+    }
+
+    void remoteViewAnswersOverTheNetwork() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("printer.json"));
+        RemoteView remote(&backend, &theme, dir.filePath("remote.json"));
+        QVERIFY(remote.listenOn(QHostAddress::LocalHost, 0));
+        QTcpSocket socket;
+        QByteArray reply;
+        connect(&socket, &QTcpSocket::readyRead, this, [&] { reply += socket.readAll(); });
+        socket.connectToHost(QHostAddress::LocalHost, remote.port());
+        QTRY_COMPARE(socket.state(), QAbstractSocket::ConnectedState);
+        socket.write("GET /status.json?t=" + remote.token().toLatin1() + " HTTP/1.1\r\nHost: x\r\n\r\n");
+        QTRY_COMPARE(socket.state(), QAbstractSocket::UnconnectedState);      // it answers, then closes
+        reply += socket.readAll();
+        QVERIFY2(reply.startsWith("HTTP/1.1 200"), reply.constData());
+        QVERIFY(reply.contains("\"state\""));
+        // Asking for the picture keeps the camera streaming for a while (needs a connected printer to start it).
+        QVERIFY(backend.frameAgeMs() < 0);
     }
 
     void themeFallsBack() {
@@ -785,22 +875,34 @@ private slots:
         QVERIFY(chip && chipText && toast);
         QVERIFY(chip->isVisible());
         QVERIFY(!toast->isVisible());
-        QCOMPARE(chipText->property("text").toString(), QString("Watchdog on  ·  Light off"));
+        QCOMPARE(chipText->property("text").toString(), QString("Watchdog on"));
+        QCOMPARE(item(window->contentItem(), "lightChipText")->property("text").toString(), QString("Light off"));
+        // Each has its own dot: the watchdog green when on and red when off, the light yellow when on and grey when off.
+        auto *watchDot = item(window->contentItem(), "watchDot");
+        auto *lightDot = item(window->contentItem(), "lightDot");
+        QVERIFY(watchDot && lightDot);
+        const QColor greenDot = watchDot->property("color").value<QColor>();
+        const QColor greyDot = lightDot->property("color").value<QColor>();
 
         QTest::keyClick(window, 'w');
         QVERIFY(toast->isVisible());
         QVERIFY(!backend.watching());
-        QCOMPARE(chipText->property("text").toString(), QString("Watchdog off  ·  Light off"));
+        QCOMPARE(chipText->property("text").toString(), QString("Watchdog off"));
         QCOMPARE(engine.rootObjects().first()->property("toast").toString(), QString("Watchdog off"));
+        QVERIFY(watchDot->property("color").value<QColor>() != greenDot);       // red now
+        QCOMPARE(watchDot->property("color").value<QColor>(), engine.rootObjects().first()->property("warning").value<QColor>());
+        QCOMPARE(lightDot->property("color").value<QColor>(), greyDot);
         QTest::keyClick(window, 'w');
         QVERIFY(backend.watching());
-        QCOMPARE(chipText->property("text").toString(), QString("Watchdog on  ·  Light off"));
+        QCOMPARE(chipText->property("text").toString(), QString("Watchdog on"));
         QCOMPARE(engine.rootObjects().first()->property("toast").toString(), QString("Watchdog on"));
+        QCOMPARE(watchDot->property("color").value<QColor>(), greenDot);
 
         // Offline there is nothing to pause, light or abort, and each key still says so.
         const QList<QPair<char, QString>> expected = {{'p', "Not possible right now"}, {'l', "Not possible right now"},
                                                       {'x', "Nothing to abort"}, {'d', "Alert dismissed"},
-                                                      {'c', "Camera panel shown"}, {'c', "Camera panel hidden"}};
+                                                      {'c', "Camera panel shown"}, {'c', "Camera panel hidden"},
+                                                      {'u', "Remote view is off"}};
         for (const auto &[key, text] : expected) {
             QTest::keyClick(window, key);
             QCOMPARE(engine.rootObjects().first()->property("toast").toString(), text);

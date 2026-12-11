@@ -91,5 +91,9 @@
   "Chamber light toggled": "Kammerlys skiftet",
   "Alert dismissed": "Advarsel afvist",
   "Light on": "Lys til",
-  "Light off": "Lys fra"
+  "Light off": "Lys fra",
+  "Remote link copied": "Fjernlink kopieret",
+  "Remote view is off": "Fjernvisning er slået fra",
+  "Copy the link for looking at the camera from your phone": "Kopiér linket til at se kameraet fra din telefon",
+  "Look from anywhere: %1": "Se med fra hvor som helst: %1"
 }

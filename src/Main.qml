@@ -86,6 +86,10 @@ ApplicationWindow {
     }
     Shortcut { sequence: "D"; enabled: win.keysFree; onActivated: { backend.dismissAlert(); win.say(qsTr("Alert dismissed")) } }
     Shortcut { sequence: "T"; enabled: win.keysFree; onActivated: backend.testAlert() }
+    Shortcut {
+        sequence: "U"; enabled: win.keysFree
+        onActivated: win.say(backend.copyRemoteLink() ? qsTr("Remote link copied") : qsTr("Remote view is off"))
+    }
 
     // Whether there is a print on the printer to pause or stop.
     readonly property bool canAbort: backend.connection === "online"
@@ -629,23 +633,45 @@ ApplicationWindow {
         height: chipRow.implicitHeight + win.px(12)
         radius: theme.radius
         color: Qt.tint(theme.background, Qt.alpha(theme.foreground, 0.06))
-        border.color: backend.watching ? (theme.colors.green || "#98c379") : win.faint
+        border.color: backend.watching ? (theme.colors.green || "#98c379") : win.warning
         border.width: 1
         Row {
             id: chipRow
             anchors.centerIn: parent
-            spacing: win.px(8)
-            Rectangle {
-                width: win.px(9); height: width; radius: width / 2
-                anchors.verticalCenter: parent.verticalCenter
-                color: backend.watching ? (theme.colors.green || "#98c379") : win.dim
+            spacing: win.px(16)
+            // Watchdog: green while it watches, red when it is off.
+            Row {
+                spacing: win.px(7)
+                Rectangle {
+                    objectName: "watchDot"
+                    width: win.px(9); height: width; radius: width / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: backend.watching ? (theme.colors.green || "#98c379") : win.warning
+                }
+                Label {
+                    objectName: "watchChipText"
+                    font.pixelSize: win.px(12)
+                    color: backend.watching ? theme.foreground : win.dim
+                    text: backend.watching ? qsTr("Watchdog on") : qsTr("Watchdog off")
+                }
             }
-            Label {
-                objectName: "watchChipText"
-                font.pixelSize: win.px(12)
-                color: backend.watching ? theme.foreground : win.dim
-                text: (backend.watching ? qsTr("Watchdog on") : qsTr("Watchdog off"))
-                      + "  ·  " + (backend.chamberLight ? qsTr("Light on") : qsTr("Light off"))
+            // Chamber light: yellow when on, grey when off.
+            Row {
+                spacing: win.px(7)
+                Rectangle {
+                    objectName: "lightDot"
+                    width: win.px(9); height: width; radius: width / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: backend.chamberLight ? (theme.colors.yellow || "#e5c07b") : win.faint
+                    border.width: backend.chamberLight ? 0 : 1
+                    border.color: win.dim
+                }
+                Label {
+                    objectName: "lightChipText"
+                    font.pixelSize: win.px(12)
+                    color: backend.chamberLight ? theme.foreground : win.dim
+                    text: backend.chamberLight ? qsTr("Light on") : qsTr("Light off")
+                }
             }
         }
     }
@@ -886,6 +912,7 @@ ApplicationWindow {
                     { keys: "C", action: qsTr("Show or hide the camera") },
                     { keys: "L", action: qsTr("Turn the chamber light on or off") },
                     { keys: "W", action: qsTr("Turn the watchdog on or off") },
+                    { keys: "U", action: qsTr("Copy the link for looking at the camera from your phone") },
                     { keys: "D", action: qsTr("Dismiss an alert") },
                     { keys: "T", action: qsTr("Try an alert") },
                     { keys: "S", action: qsTr("Printer settings") },
